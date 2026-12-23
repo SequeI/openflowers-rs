@@ -1,4 +1,4 @@
-name: CI
+name: Docs
 
 on:
   push:
@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  checks:
-    name: Rust checks
+  docs:
+    name: Rustdoc
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -19,13 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
-      - name: Check formatting
-        run: cargo +stable fmt --all --check
-      - name: Run Clippy
-        run: cargo +stable clippy --locked --all-targets -- -D warnings
-      - name: Run tests
-        run: cargo +stable test --locked --all-targets
+        run: rustup toolchain install stable --profile minimal
       - name: Build docs
         run: cargo +stable doc --locked --no-deps
         env:
