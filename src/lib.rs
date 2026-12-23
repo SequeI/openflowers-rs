@@ -3,8 +3,9 @@
 //! An experimental SHA-256 implementation of the OpenFlowers binding.
 
 use core::fmt;
-use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
+use sha2::block_api::Sha256VarCore;
+use sha2::digest::block_api::{Buffer, UpdateCore, VariableOutputCore};
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 const DOMAIN_LABEL: &[u8; 16] = b"OpenFlowersv0.5r";
 
@@ -24,7 +25,9 @@ pub struct HandshakeInputs<'a> {
 }
 
 /// The 32-byte result of the binding calculation. Its buffer is cleared on drop.
-pub struct BoundSecret(Zeroizing<[u8; 32]>);
+pub struct BoundSecret(Box<Zeroizing<[u8; 32]>>);
+
+impl ZeroizeOnDrop for BoundSecret {}
 
 impl BoundSecret {
     /// Borrows the result as bytes.
@@ -49,7 +52,8 @@ impl core::error::Error for EmptyTranscript {}
 ///
 /// The caller supplies the two secrets from the same key exchange and the
 /// transcript bytes after the handshake completes. This function checks only
-/// that the transcript is nonempty.
+/// that the transcript is nonempty. The hash state and its block buffer are
+/// cleared on drop. The caller owns cleanup of the inputs and any output copies.
 ///
 /// # Example
 ///
@@ -70,11 +74,20 @@ pub fn bind_sha256(inputs: HandshakeInputs<'_>) -> Result<BoundSecret, EmptyTran
         return Err(EmptyTranscript);
     }
 
-    let mut hash = Sha256::new();
-    hash.update(DOMAIN_LABEL);
-    hash.update(inputs.x25519);
-    hash.update(inputs.ml_kem_768);
-    hash.update(inputs.transcript);
+    let mut bound = BoundSecret(Box::new(Zeroizing::new([0; 32])));
+    let mut hash = Sha256VarCore::new(bound.0.len()).expect("SHA-256 has a 32-byte output");
+    let mut buffer = Buffer::<Sha256VarCore>::default();
 
-    Ok(BoundSecret(Zeroizing::new(hash.finalize().into())))
+    for input in [
+        DOMAIN_LABEL.as_slice(),
+        inputs.x25519,
+        inputs.ml_kem_768,
+        inputs.transcript,
+    ] {
+        buffer.digest_blocks(input, |blocks| hash.update_blocks(blocks));
+    }
+
+    // Finalize into stable storage so returning the result only moves its pointer.
+    hash.finalize_variable_core(&mut buffer, (&mut **bound.0).into());
+    Ok(bound)
 }
