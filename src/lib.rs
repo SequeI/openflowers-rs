@@ -45,6 +45,21 @@ impl core::error::Error for EmptyTranscript {}
 /// The caller supplies the two secrets from the same key exchange and the
 /// transcript bytes after the handshake completes. This function checks only
 /// that the transcript is nonempty.
+///
+/// # Example
+///
+/// ```
+/// use openflowers::{HandshakeInputs, bind_sha256};
+///
+/// let bound = bind_sha256(HandshakeInputs {
+///     x25519: &[0x11; 32],
+///     ml_kem_768: &[0x22; 32],
+///     transcript: b"demo handshake",
+/// })?;
+/// let bytes = bound.as_bytes();
+/// # assert_eq!(bytes[..4], [0x0b, 0x40, 0xa2, 0x3d]);
+/// # Ok::<(), openflowers::EmptyTranscript>(())
+/// ```
 pub fn bind_sha256(inputs: HandshakeInputs<'_>) -> Result<BoundSecret, EmptyTranscript> {
     if inputs.transcript.is_empty() {
         return Err(EmptyTranscript);
