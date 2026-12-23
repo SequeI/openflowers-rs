@@ -1,5 +1,29 @@
 # openflowers-rs
 
-A place for a Rust experiment with [OpenFlowers](https://github.com/Voxiferi/OpenFlowers). The idea is to see how its proposed hash combines two shared secrets with a TLS handshake transcript, using sample inputs.
+A small Rust library for experimenting with the [OpenFlowers](https://github.com/Voxiferi/OpenFlowers) proposal. It hashes the OpenFlowers label, an X25519 shared secret, an ML-KEM-768 shared secret, and the TLS handshake transcript, in that order. This experiment uses SHA-256. The upstream release leaves the calculation unfinished.
 
-This repo is for research only. There’s no implementation yet. Do not use it to protect real traffic.
+For research only. Do not use it to protect real traffic.
+
+## Run the example
+
+```sh
+cargo run --example sample
+```
+
+The example prints two results from synthetic inputs. The second calculation changes the last byte of the transcript.
+
+## Where it fits in TLS
+
+An experimental TLS adapter would supply both component secrets from the same `X25519MLKEM768` handshake and the complete transcript bytes through the client's `Finished` message. Call the binding once the handshake completes.
+
+```rust
+use openflowers::{HandshakeInputs, bind_sha256};
+
+let bound = bind_sha256(HandshakeInputs {
+    x25519: &x25519_secret,
+    ml_kem_768: &ml_kem_768_secret,
+    transcript: &handshake_transcript,
+})?;
+```
+
+The TLS stack owns the handshake and traffic keys. The crate borrows its inputs and returns a separate value for the experiment. A TLS exporter returns derived material. This calculation needs the individual secrets and transcript bytes, so it would need an adapter inside the TLS stack.
