@@ -1,0 +1,12 @@
+[package]
+name = "openflowers-rs"
+version = "0.1.0"
+edition = "2024"
+description = "A research implementation of the OpenFlowers binding"
+
+[lib]
+name = "openflowers"
+
+[dependencies]
+sha2 = "0.11"
+zeroize = "1"
