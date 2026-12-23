@@ -27,3 +27,10 @@ let bound = bind_sha256(HandshakeInputs {
 ```
 
 The TLS stack owns the handshake and traffic keys. The crate borrows its inputs and returns a separate value for the experiment. A TLS exporter returns derived material. This calculation needs the individual secrets and transcript bytes, so it would need an adapter inside the TLS stack.
+
+## CI and the TLS test
+
+CI checks formatting, Clippy, tests, and docs on pushes to `main` and pull requests targeting `main`.
+
+Run the integration test locally with `cargo test --locked --test tls_loopback`.
+It runs a rustls client and server over loopback TCP, verifies a test certificate, and requires TLS 1.3 with `X25519MLKEM768`. A test-only adapter captures the component secrets and transcript on each side. The test checks that the transcript runs through the client's `Finished`, both sides derive the same binding, and encrypted application data still travels in both directions. The normal TLS traffic keys protect that data.
