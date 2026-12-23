@@ -42,6 +42,10 @@ cargo test --locked
 - [TLS loopback tests](tests/tls_loopback.rs) run two rustls endpoints over TCP. They cover a direct handshake and retries with SHA-256 and SHA-384 TLS cipher suites. Each test checks that both endpoints derive the same SHA-256 binding and can still exchange encrypted application data.
 - [GitHub Actions](https://github.com/SequeI/openflowers-rs/actions) runs lint, crate tests, TLS integration, and docs on pushes and pull requests targeting `main`.
 
+## Publishing
+
+The [publish workflow](.github/workflows/release.yml) runs on tag pushes. It checks that the tag matches `Cargo.toml` (for example, `v0.1.0`), runs the tests, and publishes to crates.io. Set the GitHub Actions secret `CARGO_REGISTRY_TOKEN` to a crates.io token with permission to publish the crate before tagging.
+
 ## License
 
 [MIT](LICENSE), matching the upstream OpenFlowers license.
