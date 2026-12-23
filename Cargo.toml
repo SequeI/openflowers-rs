@@ -2,7 +2,10 @@
 name = "openflowers-rs"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.100.1"
 description = "A research implementation of the OpenFlowers binding"
+repository = "https://github.com/SequeI/openflowers-rs"
+license = "MIT"
 
 [lib]
 name = "openflowers"

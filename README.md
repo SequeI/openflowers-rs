@@ -6,6 +6,8 @@ For research only. Do not use it to protect real traffic.
 
 ## Run the example
 
+Requires Rust 1.100.1 or later.
+
 ```sh
 cargo run --example sample
 ```
@@ -42,3 +44,7 @@ Lint, Crate Tests, TLS Integration, and Docs run as separate workflows on pushes
 
 Run the integration test locally with `cargo test --locked --test tls_loopback`.
 It runs a rustls client and server over loopback TCP, with and without a `HelloRetryRequest`. Both cases verify a test certificate and require TLS 1.3 with `X25519MLKEM768`. A test-only adapter captures the component secrets and transcript on each side. The tests check that the transcript runs through the client's `Finished`, both sides derive the same binding, and encrypted application data travels in both directions. The normal TLS traffic keys protect that data.
+
+## License
+
+[MIT](LICENSE), matching the upstream OpenFlowers license.
