@@ -8,25 +8,34 @@ use std::time::Duration;
 
 use rustls::client::{KeyShareSelection, KeyShareSelector};
 use rustls::crypto::SupportedKxGroup;
+use rustls::crypto::aws_lc_rs::cipher_suite::{TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384};
 use rustls::pki_types::{PrivatePkcs8KeyDer, ServerName};
 use rustls::{
-    ClientConfig, ClientConnection, CommonState, HandshakeKind, NamedGroup, ProtocolVersion,
-    RootCertStore, ServerConfig, ServerConnection, StreamOwned, version,
+    CipherSuite, ClientConfig, ClientConnection, CommonState, HandshakeKind, NamedGroup,
+    ProtocolVersion, RootCertStore, ServerConfig, ServerConnection, StreamOwned, version,
 };
 use tls::Capture;
 
-static CLIENT: LazyLock<Capture> = LazyLock::new(Capture::new);
-static SERVER: LazyLock<Capture> = LazyLock::new(Capture::new);
-
 #[test]
 fn binds_a_hybrid_tls13_handshake_over_tcp() {
+    static CLIENT: LazyLock<Capture> = LazyLock::new(|| Capture::new(TLS13_AES_128_GCM_SHA256));
+    static SERVER: LazyLock<Capture> = LazyLock::new(|| Capture::new(TLS13_AES_128_GCM_SHA256));
+
     run_handshake(&CLIENT, &SERVER, HandshakeKind::Full);
 }
 
 #[test]
 fn binds_a_hybrid_tls13_handshake_after_retry() {
-    static CLIENT: LazyLock<Capture> = LazyLock::new(Capture::new);
-    static SERVER: LazyLock<Capture> = LazyLock::new(Capture::new);
+    static CLIENT: LazyLock<Capture> = LazyLock::new(|| Capture::new(TLS13_AES_128_GCM_SHA256));
+    static SERVER: LazyLock<Capture> = LazyLock::new(|| Capture::new(TLS13_AES_128_GCM_SHA256));
+
+    run_handshake(&CLIENT, &SERVER, HandshakeKind::FullWithHelloRetryRequest);
+}
+
+#[test]
+fn binds_a_hybrid_tls13_handshake_after_sha384_retry() {
+    static CLIENT: LazyLock<Capture> = LazyLock::new(|| Capture::new(TLS13_AES_256_GCM_SHA384));
+    static SERVER: LazyLock<Capture> = LazyLock::new(|| Capture::new(TLS13_AES_256_GCM_SHA384));
 
     run_handshake(&CLIENT, &SERVER, HandshakeKind::FullWithHelloRetryRequest);
 }
@@ -82,7 +91,7 @@ fn run_handshake(
         while server.conn.is_handshaking() {
             server.conn.complete_io(&mut server.sock).unwrap();
         }
-        assert_hybrid_tls13(&server.conn, kind);
+        assert_hybrid_tls13(&server.conn, kind, server_capture.suite());
         let binding = server_capture.bind(retried);
 
         let mut request = [0; 4];
@@ -96,7 +105,7 @@ fn run_handshake(
     while client.conn.is_handshaking() {
         client.conn.complete_io(&mut client.sock).unwrap();
     }
-    assert_hybrid_tls13(&client.conn, kind);
+    assert_hybrid_tls13(&client.conn, kind, client_capture.suite());
     let binding = client_capture.bind(retried);
 
     client.write_all(b"ping").unwrap();
@@ -130,11 +139,17 @@ fn with_timeouts(socket: TcpStream) -> TcpStream {
     socket
 }
 
-fn assert_hybrid_tls13(connection: &CommonState, kind: HandshakeKind) {
+fn assert_hybrid_tls13(connection: &CommonState, kind: HandshakeKind, suite: CipherSuite) {
     assert_eq!(connection.handshake_kind(), Some(kind));
     assert_eq!(
         connection.protocol_version(),
         Some(ProtocolVersion::TLSv1_3)
+    );
+    assert_eq!(
+        connection
+            .negotiated_cipher_suite()
+            .map(|suite| suite.suite()),
+        Some(suite),
     );
     assert_eq!(
         connection

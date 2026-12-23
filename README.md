@@ -39,7 +39,7 @@ cargo test --locked
 ```
 
 - [Binding tests](tests/binding.rs) check independently calculated sample vectors.
-- [TLS loopback tests](tests/tls_loopback.rs) run two rustls endpoints over TCP, with and without a `HelloRetryRequest`. Each test checks that both endpoints derive the same binding and can still exchange encrypted application data.
+- [TLS loopback tests](tests/tls_loopback.rs) run two rustls endpoints over TCP. They cover a direct handshake and retries with SHA-256 and SHA-384 TLS cipher suites. Each test checks that both endpoints derive the same SHA-256 binding and can still exchange encrypted application data.
 - [GitHub Actions](https://github.com/SequeI/openflowers-rs/actions) runs lint, crate tests, TLS integration, and docs on pushes and pull requests targeting `main`.
 
 ## License

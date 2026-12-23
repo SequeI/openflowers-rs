@@ -2,14 +2,17 @@ use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use openflowers::{BoundSecret, HandshakeInputs, bind_sha256};
-use rustls::crypto::aws_lc_rs::{cipher_suite::TLS13_AES_128_GCM_SHA256, kx_group::X25519MLKEM768};
+use rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768;
 use rustls::crypto::{
     ActiveKeyExchange, CompletedKeyExchange, CryptoProvider, SharedSecret, SupportedKxGroup, hash,
 };
-use rustls::{CipherSuiteCommon, Error, NamedGroup, SupportedCipherSuite, Tls13CipherSuite};
+use rustls::{
+    CipherSuite, CipherSuiteCommon, Error, NamedGroup, SupportedCipherSuite, Tls13CipherSuite,
+};
 
 pub struct Capture {
-    cipher_suite: OnceLock<Tls13CipherSuite>,
+    base_suite: &'static Tls13CipherSuite,
+    observed_suite: OnceLock<Tls13CipherSuite>,
     observed: Arc<Observations>,
 }
 
@@ -20,16 +23,21 @@ struct Observations {
 }
 
 impl Capture {
-    pub fn new() -> Self {
+    pub fn new(suite: SupportedCipherSuite) -> Self {
         Self {
-            cipher_suite: OnceLock::new(),
+            base_suite: suite.tls13().expect("test requires a TLS 1.3 cipher suite"),
+            observed_suite: OnceLock::new(),
             observed: Arc::default(),
         }
     }
 
+    pub fn suite(&self) -> CipherSuite {
+        self.base_suite.common.suite
+    }
+
     pub fn provider(&'static self) -> CryptoProvider {
-        let suite = base_suite();
-        let observed_suite = self.cipher_suite.get_or_init(|| Tls13CipherSuite {
+        let suite = self.base_suite;
+        let observed_suite = self.observed_suite.get_or_init(|| Tls13CipherSuite {
             common: CipherSuiteCommon {
                 suite: suite.common.suite,
                 hash_provider: self,
@@ -57,7 +65,7 @@ impl Capture {
             .expect("missing hybrid secret");
         let (ml_kem_768, x25519) = secret.secret_bytes().split_at(32);
         let transcript = self.observed.transcript.lock().unwrap();
-        assert_full_handshake(&transcript, retried);
+        assert_full_handshake(&transcript, retried, hash::Hash::output_len(self));
 
         bind_sha256(HandshakeInputs {
             x25519: x25519.try_into().unwrap(),
@@ -128,22 +136,22 @@ impl ActiveKeyExchange for ObservedExchange {
 impl hash::Hash for Capture {
     fn start(&self) -> Box<dyn hash::Context> {
         Box::new(ObservedTranscript {
-            inner: base_suite().common.hash_provider.start(),
+            inner: self.base_suite.common.hash_provider.start(),
             observed: Arc::clone(&self.observed),
             bytes: Vec::new(),
         })
     }
 
     fn hash(&self, data: &[u8]) -> hash::Output {
-        base_suite().common.hash_provider.hash(data)
+        self.base_suite.common.hash_provider.hash(data)
     }
 
     fn output_len(&self) -> usize {
-        base_suite().common.hash_provider.output_len()
+        self.base_suite.common.hash_provider.output_len()
     }
 
     fn algorithm(&self) -> hash::HashAlgorithm {
-        base_suite().common.hash_provider.algorithm()
+        self.base_suite.common.hash_provider.algorithm()
     }
 }
 
@@ -177,11 +185,7 @@ impl hash::Context for ObservedTranscript {
     }
 }
 
-fn base_suite() -> &'static Tls13CipherSuite {
-    TLS13_AES_128_GCM_SHA256.tls13().unwrap()
-}
-
-fn assert_full_handshake(mut transcript: &[u8], retried: bool) {
+fn assert_full_handshake(mut transcript: &[u8], retried: bool, tls_hash_len: usize) {
     let retry_prefix = if retried { &[254, 2][..] } else { &[] };
     for kind in retry_prefix
         .iter()
@@ -194,7 +198,7 @@ fn assert_full_handshake(mut transcript: &[u8], retried: bool) {
         assert_eq!(actual, kind);
         let len = u32::from_be_bytes([0, high, mid, low]) as usize;
         if kind == 254 {
-            assert_eq!(len, base_suite().common.hash_provider.output_len());
+            assert_eq!(len, tls_hash_len, "retry message_hash length");
         }
         transcript = &transcript[4 + len..];
     }
