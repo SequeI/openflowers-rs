@@ -14,7 +14,12 @@ pub struct HandshakeInputs<'a> {
     pub x25519: &'a [u8; 32],
     /// The 32-byte ML-KEM-768 shared secret.
     pub ml_kem_768: &'a [u8; 32],
-    /// The complete handshake transcript in the TLS stack's transcript encoding.
+    /// TLS transcript bytes through the client's `Finished` message.
+    ///
+    /// Include handshake headers and use the synthetic `message_hash` for
+    /// the first `ClientHello` after a retry, as in [RFC 9846, section 4.1].
+    ///
+    /// [RFC 9846, section 4.1]: https://www.rfc-editor.org/rfc/rfc9846.html#section-4.1
     pub transcript: &'a [u8],
 }
 

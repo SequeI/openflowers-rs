@@ -6,10 +6,12 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use rustls::client::{KeyShareSelection, KeyShareSelector};
+use rustls::crypto::SupportedKxGroup;
 use rustls::pki_types::{PrivatePkcs8KeyDer, ServerName};
 use rustls::{
-    ClientConfig, ClientConnection, CommonState, NamedGroup, ProtocolVersion, RootCertStore,
-    ServerConfig, ServerConnection, StreamOwned, version,
+    ClientConfig, ClientConnection, CommonState, HandshakeKind, NamedGroup, ProtocolVersion,
+    RootCertStore, ServerConfig, ServerConnection, StreamOwned, version,
 };
 use tls::Capture;
 
@@ -18,6 +20,22 @@ static SERVER: LazyLock<Capture> = LazyLock::new(Capture::new);
 
 #[test]
 fn binds_a_hybrid_tls13_handshake_over_tcp() {
+    run_handshake(&CLIENT, &SERVER, HandshakeKind::Full);
+}
+
+#[test]
+fn binds_a_hybrid_tls13_handshake_after_retry() {
+    static CLIENT: LazyLock<Capture> = LazyLock::new(Capture::new);
+    static SERVER: LazyLock<Capture> = LazyLock::new(Capture::new);
+
+    run_handshake(&CLIENT, &SERVER, HandshakeKind::FullWithHelloRetryRequest);
+}
+
+fn run_handshake(
+    client_capture: &'static Capture,
+    server_capture: &'static Capture,
+    kind: HandshakeKind,
+) {
     let certified_key =
         rcgen::generate_simple_self_signed(vec![String::from("localhost")]).unwrap();
     let certificate = certified_key.cert.der().clone();
@@ -25,17 +43,23 @@ fn binds_a_hybrid_tls13_handshake_over_tcp() {
 
     let mut roots = RootCertStore::empty();
     roots.add(certificate.clone()).unwrap();
-    let client_config = ClientConfig::builder_with_provider(Arc::new(CLIENT.provider()))
-        .with_protocol_versions(&[&version::TLS13])
-        .unwrap()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    let mut server_config = ServerConfig::builder_with_provider(Arc::new(SERVER.provider()))
-        .with_protocol_versions(&[&version::TLS13])
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(vec![certificate], private_key.into())
-        .unwrap();
+    let retried = kind == HandshakeKind::FullWithHelloRetryRequest;
+    let mut client_config =
+        ClientConfig::builder_with_provider(Arc::new(client_capture.provider()))
+            .with_protocol_versions(&[&version::TLS13])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+    if retried {
+        client_config.kx_selector = &DeferKeyShare;
+    }
+    let mut server_config =
+        ServerConfig::builder_with_provider(Arc::new(server_capture.provider()))
+            .with_protocol_versions(&[&version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate], private_key.into())
+            .unwrap();
     server_config.send_tls13_tickets = 0;
 
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -58,8 +82,8 @@ fn binds_a_hybrid_tls13_handshake_over_tcp() {
         while server.conn.is_handshaking() {
             server.conn.complete_io(&mut server.sock).unwrap();
         }
-        assert_hybrid_tls13(&server.conn);
-        let binding = SERVER.bind();
+        assert_hybrid_tls13(&server.conn, kind);
+        let binding = server_capture.bind(retried);
 
         let mut request = [0; 4];
         server.read_exact(&mut request).unwrap();
@@ -72,8 +96,8 @@ fn binds_a_hybrid_tls13_handshake_over_tcp() {
     while client.conn.is_handshaking() {
         client.conn.complete_io(&mut client.sock).unwrap();
     }
-    assert_hybrid_tls13(&client.conn);
-    let binding = CLIENT.bind();
+    assert_hybrid_tls13(&client.conn, kind);
+    let binding = client_capture.bind(retried);
 
     client.write_all(b"ping").unwrap();
     client.flush().unwrap();
@@ -86,6 +110,19 @@ fn binds_a_hybrid_tls13_handshake_over_tcp() {
     );
 }
 
+#[derive(Debug)]
+struct DeferKeyShare;
+
+impl KeyShareSelector for DeferKeyShare {
+    fn select_key_shares(
+        &self,
+        _: Option<usize>,
+        _: &[&'static dyn SupportedKxGroup],
+    ) -> KeyShareSelection {
+        KeyShareSelection::new()
+    }
+}
+
 fn with_timeouts(socket: TcpStream) -> TcpStream {
     let timeout = Some(Duration::from_secs(5));
     socket.set_read_timeout(timeout).unwrap();
@@ -93,7 +130,8 @@ fn with_timeouts(socket: TcpStream) -> TcpStream {
     socket
 }
 
-fn assert_hybrid_tls13(connection: &CommonState) {
+fn assert_hybrid_tls13(connection: &CommonState, kind: HandshakeKind) {
+    assert_eq!(connection.handshake_kind(), Some(kind));
     assert_eq!(
         connection.protocol_version(),
         Some(ProtocolVersion::TLSv1_3)

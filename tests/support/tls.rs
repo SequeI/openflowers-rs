@@ -47,7 +47,7 @@ impl Capture {
         }
     }
 
-    pub fn bind(&self) -> BoundSecret {
+    pub fn bind(&self, retried: bool) -> BoundSecret {
         let secret = self
             .observed
             .shared_secret
@@ -57,7 +57,7 @@ impl Capture {
             .expect("missing hybrid secret");
         let (ml_kem_768, x25519) = secret.secret_bytes().split_at(32);
         let transcript = self.observed.transcript.lock().unwrap();
-        assert_full_handshake(&transcript);
+        assert_full_handshake(&transcript, retried);
 
         bind_sha256(HandshakeInputs {
             x25519: x25519.try_into().unwrap(),
@@ -159,7 +159,7 @@ impl hash::Context for ObservedTranscript {
         self.bytes.extend_from_slice(data);
 
         let mut transcript = self.observed.transcript.lock().unwrap();
-        if self.bytes.first() == Some(&1) && self.bytes.len() > transcript.len() {
+        if matches!(self.bytes.first(), Some(1 | 254)) && self.bytes.len() > transcript.len() {
             transcript.clone_from(&self.bytes);
         }
     }
@@ -181,14 +181,21 @@ fn base_suite() -> &'static Tls13CipherSuite {
     TLS13_AES_128_GCM_SHA256.tls13().unwrap()
 }
 
-fn assert_full_handshake(mut transcript: &[u8]) {
-    // ClientHello through client Finished, with server authentication and no retry.
-    for kind in [1, 2, 8, 11, 15, 20, 20] {
+fn assert_full_handshake(mut transcript: &[u8], retried: bool) {
+    let retry_prefix = if retried { &[254, 2][..] } else { &[] };
+    for kind in retry_prefix
+        .iter()
+        .copied()
+        .chain([1, 2, 8, 11, 15, 20, 20])
+    {
         let [actual, high, mid, low] = *transcript
             .first_chunk::<4>()
             .expect("missing handshake message");
         assert_eq!(actual, kind);
         let len = u32::from_be_bytes([0, high, mid, low]) as usize;
+        if kind == 254 {
+            assert_eq!(len, base_suite().common.hash_provider.output_len());
+        }
         transcript = &transcript[4 + len..];
     }
     assert!(
