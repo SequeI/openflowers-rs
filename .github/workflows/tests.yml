@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   tests:
-    name: Binding and examples
+    name: Library, integration tests, and examples
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -21,4 +21,15 @@ jobs:
       - name: Install minimum supported Rust
         run: rustup toolchain install 1.100.1 --profile minimal
       - name: Run crate tests
-        run: cargo +1.100.1 test --locked --lib --test binding --examples
+        shell: bash
+        run: |
+          test_names=$(cargo +1.100.1 metadata --locked --no-deps --format-version 1 |
+            jq -r '.packages[].targets[] | select(.kind == ["test"] and .name != "tls_loopback") | .name')
+          test_targets=()
+          while IFS= read -r name; do
+            if [[ -n "$name" ]]; then
+              test_targets+=(--test "$name")
+            fi
+          done <<< "$test_names"
+
+          cargo +1.100.1 test --locked --lib --examples "${test_targets[@]}"
