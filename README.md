@@ -28,6 +28,8 @@ SHA-256("OpenFlowersv0.5r" || X25519 secret || ML-KEM-768 secret || transcript)
 
 The transcript contains the encoded handshake messages through the client’s `Finished`, including each message’s type and three-byte length. After a `HelloRetryRequest`, it starts with the synthetic `message_hash` for the first `ClientHello`, computed using the negotiated TLS hash. See [RFC 9846 §4.1](https://www.rfc-editor.org/rfc/rfc9846.html#section-4.1).
 
+See the [implementation notes](docs/implementation-notes.md) for choices the upstream draft leaves open.
+
 ## Where it fits in TLS
 
 An adapter inside the TLS stack calls [`openflowers::bind_sha256`](src/lib.rs) after a successful `X25519MLKEM768` handshake. It passes both component secrets and the transcript bytes from that connection. The library checks for a nonempty transcript. The TLS stack supplies the verified inputs and uses its regular traffic keys for application data.
