@@ -1,49 +1,46 @@
-# openflowers-rs
+<h1 align="center">openflowers-rs</h1>
 
-A small Rust library for experimenting with the [OpenFlowers](https://github.com/Voxiferi/OpenFlowers) proposal. It hashes the OpenFlowers label, an X25519 shared secret, an ML-KEM-768 shared secret, and the TLS handshake transcript, in that order. This experiment uses SHA-256. The upstream release leaves the calculation unfinished.
+<p align="center">
+  <a href="Cargo.toml"><img alt="Rust 1.100.1 or later" src="https://img.shields.io/badge/Rust-1.100.1%2B-orange"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-blue"></a>
+  <a href="https://github.com/SequeI/openflowers-rs/actions/workflows/tls.yml"><img alt="TLS integration status" src="https://github.com/SequeI/openflowers-rs/actions/workflows/tls.yml/badge.svg?branch=main"></a>
+</p>
 
-For research only. Do not use it to protect real traffic.
+An independent Rust implementation of the binding proposed in [OpenFlowers v0.5rc1](https://github.com/Voxiferi/OpenFlowers). It computes a 32-byte value from a hybrid TLS 1.3 key exchange and its handshake transcript.
 
-## Run the example
+**Research only.** This implementation uses SHA-256 for the experiment. Upstream leaves the hash implementation and official test vectors unfinished. Do not use this crate to protect real traffic.
 
-Requires Rust 1.100.1 or later.
+## Try it
 
 ```sh
-cargo run --example sample
+cargo run --locked --example sample
 ```
 
-The example prints two results from synthetic inputs. The second calculation changes the last byte of the transcript.
+The [example](examples/sample.rs) prints two values from the same synthetic secrets, with one byte changed in the transcript. Run `cargo doc --locked --no-deps --open` for the API docs and a worked example.
+
+## Binding format
+
+```text
+SHA-256("OpenFlowersv0.5r" || X25519 secret || ML-KEM-768 secret || transcript)
+```
+
+`||` joins the bytes end to end. The label is 16 ASCII bytes with no terminating NUL. Each shared secret is 32 bytes.
+
+The transcript contains the encoded handshake messages through the client’s `Finished`, including each message’s type and three-byte length. After a `HelloRetryRequest`, it starts with the synthetic `message_hash` for the first `ClientHello`, computed using the negotiated TLS hash. See [RFC 9846 §4.1](https://www.rfc-editor.org/rfc/rfc9846.html#section-4.1).
 
 ## Where it fits in TLS
 
-An experimental TLS adapter would supply both component secrets from the same `X25519MLKEM768` handshake and the complete transcript bytes through the client's `Finished` message. Call the binding once the handshake completes.
+An adapter inside the TLS stack calls [`openflowers::bind_sha256`](src/lib.rs) after a successful `X25519MLKEM768` handshake. It passes both component secrets and the transcript bytes from that connection. The library checks for a nonempty transcript. The TLS stack supplies the verified inputs and uses its regular traffic keys for application data.
 
-```rust
-use openflowers::{HandshakeInputs, bind_sha256};
+## Verification
 
-let bound = bind_sha256(HandshakeInputs {
-    x25519: &x25519_secret,
-    ml_kem_768: &ml_kem_768_secret,
-    transcript: &handshake_transcript,
-})?;
+```sh
+cargo test --locked
 ```
 
-The TLS stack owns the handshake and traffic keys. The crate borrows its inputs and returns a separate value for the experiment. A TLS exporter returns derived material. This calculation needs the individual secrets and transcript bytes, so it would need an adapter inside the TLS stack.
-
-### Input format
-
-SHA-256 reads the 16 ASCII bytes `OpenFlowersv0.5r`, the 32-byte X25519 secret, the 32-byte ML-KEM-768 secret, then the TLS transcript. These inputs are concatenated without separators or a trailing NUL on the label.
-
-Pass the encoded handshake messages, including each message's type and three-byte length. Omit TLS record headers and application data. After a `HelloRetryRequest`, use the TLS stack's synthetic `message_hash` message in place of the first `ClientHello`, followed by the retry and the remaining handshake messages. The body of `message_hash` uses the negotiated TLS hash. This crate still uses SHA-256 for the outer binding. See [RFC 9846, section 4.1](https://www.rfc-editor.org/rfc/rfc9846.html#section-4.1).
-
-The repository's test vectors check this experimental format. OpenFlowers v0.5rc1 ships a placeholder for its official vectors.
-
-## CI and the TLS test
-
-Lint, Crate Tests, TLS Integration, and Docs run as separate workflows on pushes to `main` and pull requests targeting `main`.
-
-Run the integration test locally with `cargo test --locked --test tls_loopback`.
-It runs a rustls client and server over loopback TCP, with and without a `HelloRetryRequest`. Both cases verify a test certificate and require TLS 1.3 with `X25519MLKEM768`. A test-only adapter captures the component secrets and transcript on each side. The tests check that the transcript runs through the client's `Finished`, both sides derive the same binding, and encrypted application data travels in both directions. The normal TLS traffic keys protect that data.
+- [Binding tests](tests/binding.rs) check independently calculated sample vectors.
+- [TLS loopback tests](tests/tls_loopback.rs) run two rustls endpoints over TCP, with and without a `HelloRetryRequest`. Each test checks that both endpoints derive the same binding and can still exchange encrypted application data.
+- [GitHub Actions](https://github.com/SequeI/openflowers-rs/actions) runs lint, crate tests, TLS integration, and docs on pushes and pull requests targeting `main`.
 
 ## License
 
