@@ -1,11 +1,14 @@
 [package]
 name = "openflowers-rs"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.100.1"
-description = "A research implementation of the OpenFlowers binding"
+description = "Experimental Rust implementation of the OpenFlowers hybrid TLS 1.3 binding"
 repository = "https://github.com/SequeI/openflowers-rs"
 license = "MIT"
+readme = "README.md"
+keywords = ["openflowers", "tls", "post-quantum"]
+categories = ["cryptography"]
 
 [lib]
 name = "openflowers"

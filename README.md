@@ -46,6 +46,8 @@ cargo test --locked
 
 ## Publishing
 
+See the [changelog](CHANGELOG.md) for what changed in each version.
+
 The [publish workflow](.github/workflows/release.yml) runs on tag pushes. It checks that the tag matches `Cargo.toml`, runs the tests, and publishes to crates.io using a short-lived token.
 
 In the [crate settings](https://crates.io/crates/openflowers-rs/settings), register `SequeI/openflowers-rs` as a GitHub [trusted publisher](https://crates.io/docs/trusted-publishing/) with workflow filename `release.yml`. Leave the environment field blank.
